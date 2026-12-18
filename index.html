@@ -72,6 +72,7 @@
                 <h3>MISSION</h3>
                 <p>Bewege dein Schiff mit der Maus. Linke Maustaste halten zum Schießen.</p>
                 <p>Zerstöre Formationen komplett, sammle Extra-Drops und überlebe Boss-Sektoren.</p>
+                <p>Esc oder P pausiert das Spiel.</p>
                 <p>Sound und Musik werden nach dem ersten Klick aktiviert.</p>
                 <button id="startButton" class="arcade-button">START GAME</button>
                 <div class="credits">Credits: <strong>Ingo Ruddat</strong><br>Canvas, Neon, Doge-Energie und etwas Chaos.</div>
@@ -94,6 +95,14 @@
                 <div class="credits">Credits: <strong>Ingo Ruddat</strong></div>
             </div>
         </div>
+    </div>
+</div>
+<div id="pause-screen" class="arcade-screen hidden">
+    <div class="arcade-panel" style="width:min(520px,94vw)">
+        <h1 class="arcade-title">PAUSE</h1>
+        <div class="arcade-subtitle" id="pauseInfo">SCORE 0 / LEVEL 1</div>
+        <button id="resumeButton" class="arcade-button">WEITER (ESC / P)</button>
+        <button id="quitButton" class="arcade-button" style="margin-top:12px;border-color:#0ff">AUFGEBEN</button>
     </div>
 </div>
 <div id="upgrade-menu"><h2>LEVEL UP! Wähle ein Upgrade:</h2><div class="choices" id="choicesContainer"></div></div>
@@ -120,7 +129,7 @@ const BIOMES = [
     { name:'Solar Wreckage', bg1:'#160900', bg2:'#4a2100', accent:'#ffab00', accent2:'#ff3d00', enemy:'#00e5ff', star:'#ffe0b2', grid:'#ffab00', scenery:'debris', speed:1.13, spawn:1, hazard:.0016 },
     { name:'Ice Void', bg1:'#001018', bg2:'#00364d', accent:'#80d8ff', accent2:'#fff', enemy:'#ff00aa', star:'#e1f5fe', grid:'#80d8ff', scenery:'crystals', speed:.9, spawn:.95, hazard:0 }
 ];
-let score = 0, health = 100, level = 1, nextLevelScore = 1000, frameCount = 0, gameState = 'menu', isPaused = false, nextBossLevel = 3, pendingUpgrades = 0, currentBiomeIndex = 0, transitionFrames = 0, screenShake = 0;
+let score = 0, health = 100, level = 1, nextLevelScore = 1000, frameCount = 0, gameState = 'menu', isPaused = false, manualPause = false, nextBossLevel = 3, pendingUpgrades = 0, currentBiomeIndex = 0, transitionFrames = 0, screenShake = 0;
 let nextFormationId = 1, lastFormationAt = 0, finalScore = 0, finalLevel = 1;
 const player = { x: 150, y: H / 2 };
 const weapon = { fireCooldown: 10, cooldownLeft: 0, bulletSizeMod: 1, bulletCount: 1 };
@@ -158,7 +167,25 @@ function saveScores(scores){ localStorage.setItem(STORAGE_KEY, JSON.stringify(sc
 function qualifiesForHighscore(value){ const s=getScores(); return s.length<100 || value>s[s.length-1].score; }
 function addHighscore(name,value,lvl){ const scores=getScores(); scores.push({name:(name||'DOGE').toUpperCase().replace(/[^A-Z0-9 _-]/g,'').slice(0,12)||'DOGE',score:value,level:lvl,date:new Date().toLocaleDateString('de-DE')}); saveScores(scores); }
 function renderScores(targetId){ const box=document.getElementById(targetId), scores=getScores(); if(!box)return; if(!scores.length){box.innerHTML='<p>No scores yet. Be the first runner.</p>';return;} box.innerHTML=scores.map((s,i)=>`<div class="score-row"><span>#${String(i+1).padStart(3,'0')}</span><span>${s.name}</span><span>${s.score}</span><span>L${s.level}</span></div>`).join(''); }
-function resetGame(){ score=0; health=100; level=1; nextLevelScore=1000; frameCount=0; isPaused=false; nextBossLevel=3; pendingUpgrades=0; upgradeMenu.style.display='none'; currentBiomeIndex=0; transitionFrames=0; screenShake=0; nextFormationId=1; lastFormationAt=0; player.x=150; player.y=H/2; weapon.fireCooldown=10; weapon.cooldownLeft=0; weapon.bulletSizeMod=1; weapon.bulletCount=1; effects.rapid=0; effects.shield=0; effects.spread=0; satellites=[]; magnetRange=0; playerSpeed=1; isInvincible=false; invincibleTimer=0; bullets=[]; enemies=[]; particles=[]; powerUps=[]; worms=[]; bosses=[]; formations=[]; initStars(); seedScenery(); drawUI(); }
+function resetGame(){ score=0; health=100; level=1; nextLevelScore=1000; frameCount=0; isPaused=false; manualPause=false; pauseScreen.classList.add('hidden'); nextBossLevel=3; pendingUpgrades=0; upgradeMenu.style.display='none'; currentBiomeIndex=0; transitionFrames=0; screenShake=0; nextFormationId=1; lastFormationAt=0; player.x=150; player.y=H/2; weapon.fireCooldown=10; weapon.cooldownLeft=0; weapon.bulletSizeMod=1; weapon.bulletCount=1; effects.rapid=0; effects.shield=0; effects.spread=0; satellites=[]; magnetRange=0; playerSpeed=1; isInvincible=false; invincibleTimer=0; bullets=[]; enemies=[]; particles=[]; powerUps=[]; worms=[]; bosses=[]; formations=[]; initStars(); seedScenery(); drawUI(); }
+// Pause (Esc / P): eigene Flagge, unabhängig von der Upgrade-Pause (isPaused)
+const pauseScreen = document.getElementById('pause-screen');
+function setPause(on){
+    if(on && (gameState!=='playing' || manualPause)) return;
+    manualPause = on; mouseDown = false;
+    pauseScreen.classList.toggle('hidden', !on);
+    if(on){ document.getElementById('pauseInfo').innerText = `SCORE ${score} / LEVEL ${level}`; if(Music.current) Music.current.pause(); if(Sound.ctx) Sound.ctx.suspend(); }
+    else { if(Music.current && gameState==='playing') Music.current.play().catch(()=>{}); if(Sound.ctx) Sound.ctx.resume(); }
+}
+addEventListener('keydown', e => {
+    if(e.key!=='Escape' && e.key.toLowerCase()!=='p') return;
+    if(gameState!=='playing' || e.target===playerNameInput || upgradeMenu.style.display==='flex') return;
+    e.preventDefault(); setPause(!manualPause);
+});
+document.addEventListener('visibilitychange', () => { if(document.hidden) setPause(true); });
+addEventListener('blur', () => setPause(true));
+document.getElementById('resumeButton').onclick = () => setPause(false);
+document.getElementById('quitButton').onclick = () => { setPause(false); gameOver(); };
 function startGame(){ Sound.arm(); Music.play('main'); resetGame(); gameState='playing'; startScreen.classList.add('hidden'); gameoverScreen.style.display='none'; showMessage('RUN!'); }
 function showMenu(){ gameState='menu'; Music.play('main'); startScreen.classList.remove('hidden'); gameoverScreen.style.display='none'; renderScores('highscoreList'); }
 function finishGame(){ gameState='gameover'; Music.play('main'); finalScore=score; finalLevel=level; finalScoreText.innerText=`SCORE ${finalScore} / LEVEL ${finalLevel}`; renderScores('gameoverHighscoreList'); const ok=qualifiesForHighscore(finalScore); playerNameInput.style.display=ok?'block':'none'; saveScoreButton.style.display=ok?'block':'none'; document.getElementById('entryTitle').innerText=ok?'ENTER YOUR NAME':'NO TOP-100 ENTRY'; document.getElementById('entryInfo').innerText=ok?'Dein Score ist stark genug. Eintragen und speichern.':'Knapp vorbei. Noch eine Runde.'; playerNameInput.value='INGO'; gameoverScreen.style.display='flex'; if(ok)setTimeout(()=>playerNameInput.focus(),100); }
@@ -173,7 +200,7 @@ const upgradesPool=[{name:'Satellit',desc:'Eine Drohne kreist um dich und schie�
 const fallbackUpgrades=[{name:'Punktebonus',desc:'Sofortiger Score-Bonus für ein voll ausgebautes Schiff.',current:()=>`+${250*level}`,available:()=>true,action:()=>score+=250*level},{name:'Schildladung',desc:'10 Sekunden Schild direkt nach dem Upgrade.',current:()=>'10s',available:()=>true,action:()=>{effects.shield=FPS*10;invincibleTimer=Math.max(invincibleTimer,FPS*10)}},{name:'Overdrive',desc:'12 Sekunden Rapid Fire und Spread gleichzeitig.',current:()=>'12s',available:()=>true,action:()=>{effects.rapid=FPS*12;effects.spread=FPS*12}}];
 function openUpgradeMenu(){pendingUpgrades=Math.max(0,pendingUpgrades-1);isPaused=true;upgradeMenu.style.display='flex';choicesContainer.innerHTML='';updateUpgradeHeading();const a=upgradesPool.filter(u=>u.available()).sort(()=>Math.random()-.5).slice(0,3);for(let i=0;a.length<3;i++)a.push(fallbackUpgrades[i%fallbackUpgrades.length]);a.forEach(opt=>{const div=document.createElement('div');div.className='choice';div.innerHTML=`<h3>${opt.name}</h3><p>${opt.desc}</p><small>Aktuell: ${opt.current()}</small>`;div.onclick=()=>{if(opt.available())opt.action();closeUpgradeMenu()};choicesContainer.appendChild(div)})}
 function closeUpgradeMenu(){upgradeMenu.style.display='none';if(pendingUpgrades>0)openUpgradeMenu();else isPaused=false}
-function update(){ frameCount++; applyScreenShake(); drawBiomeBackground(); updateStars(); updateScenery(); drawSpeedLines(); if(gameState!=='playing'||isPaused){ drawTransitionOverlay(); ctx.setTransform(DPR,0,0,DPR,0,0); return; } handleLevelProgression(); handlePlayer(); handleTimers(); if(mouseDown)tryFireBullets(); handleSpawning(); updateFormations(); updateBullets(); updateEnemies(); updateWorms(); updateBosses(); updatePowerUps(); updateParticles(); updateSatellites(); drawPlayer(); drawTransitionOverlay(); drawUI(); enforceEntityCaps(); ctx.setTransform(DPR,0,0,DPR,0,0); }
+function update(){ frameCount++; applyScreenShake(); drawBiomeBackground(); updateStars(); updateScenery(); drawSpeedLines(); if(gameState!=='playing'||isPaused||manualPause){ drawTransitionOverlay(); ctx.setTransform(DPR,0,0,DPR,0,0); return; } handleLevelProgression(); handlePlayer(); handleTimers(); if(mouseDown)tryFireBullets(); handleSpawning(); updateFormations(); updateBullets(); updateEnemies(); updateWorms(); updateBosses(); updatePowerUps(); updateParticles(); updateSatellites(); drawPlayer(); drawTransitionOverlay(); drawUI(); enforceEntityCaps(); ctx.setTransform(DPR,0,0,DPR,0,0); }
 function applyScreenShake(){ctx.setTransform(DPR,0,0,DPR,0,0);if(screenShake>0){const s=Math.min(12,screenShake)*.45;ctx.translate(rand(-s,s),rand(-s,s));screenShake--}}
 function drawBiomeBackground(){const b=activeBiome();if(!bgCache||bgCache.biome!==b){const g=ctx.createRadialGradient(W*.72,H*.42,30,W*.5,H*.5,Math.max(W,H));g.addColorStop(0,b.bg2);g.addColorStop(.55,b.bg1);g.addColorStop(1,'#000');bgCache={biome:b,g}}ctx.fillStyle=bgCache.g;ctx.fillRect(-30,-30,W+60,H+60);ctx.globalAlpha=.12;ctx.strokeStyle=b.grid;ctx.lineWidth=1;const off=(frameCount*(1.4+threatLevel()*.5))%80;for(let x=-80+off;x<W+80;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x-220,H);ctx.stroke()}for(let y=H*.62;y<H+90;y+=42){ctx.beginPath();ctx.moveTo(0,y+off*.15);ctx.lineTo(W,y+off*.15);ctx.stroke()}ctx.globalAlpha=1}
 function updateStars(){const b=activeBiome(),t=threatLevel();ctx.shadowBlur=0;stars.forEach(s=>{s.x-=s.speed*t*b.speed;if(s.x<0){s.x=W;s.y=Math.random()*H}ctx.globalAlpha=s.alpha;ctx.fillStyle=b.star;ctx.beginPath();ctx.arc(s.x,s.y,s.size,0,Math.PI*2);ctx.fill()});ctx.globalAlpha=1}
