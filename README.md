@@ -45,6 +45,7 @@ Beim Level-Up erscheint ein Upgrade-Menü. Dort wählst du eine Verbesserung fü
 | Schießen | Linke Maustaste halten |
 | Upgrade wählen | Karte im Level-Up-Menü anklicken |
 | Pause / Weiter | `Esc` oder `P` (pausiert auch automatisch beim Tab-Wechsel) |
+| Ton an / aus | `M` (Einstellung bleibt gespeichert) |
 
 ## Level-Biome
 

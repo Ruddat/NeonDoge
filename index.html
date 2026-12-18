@@ -72,7 +72,7 @@
                 <h3>MISSION</h3>
                 <p>Bewege dein Schiff mit der Maus. Linke Maustaste halten zum Schießen.</p>
                 <p>Zerstöre Formationen komplett, sammle Extra-Drops und überlebe Boss-Sektoren.</p>
-                <p>Esc oder P pausiert das Spiel.</p>
+                <p>Esc oder P pausiert das Spiel, M schaltet den Ton stumm.</p>
                 <p>Sound und Musik werden nach dem ersten Klick aktiviert.</p>
                 <button id="startButton" class="arcade-button">START GAME</button>
                 <div class="credits">Credits: <strong>Ingo Ruddat</strong><br>Canvas, Neon, Doge-Energie und etwas Chaos.</div>
@@ -138,13 +138,26 @@ let satellites = [], magnetRange = 0, playerSpeed = 1, isInvincible = false, inv
 let bullets = [], enemies = [], particles = [], powerUps = [], worms = [], bosses = [], stars = [], sceneryObjects = [], formations = [];
 const rand = (a,b) => a + Math.random() * (b-a), pick = arr => arr[Math.floor(Math.random()*arr.length)];
 function activeBiome(){ return BIOMES[currentBiomeIndex % BIOMES.length]; }
+// Mute (Taste M): gilt für Musik und Soundeffekte, bleibt über localStorage gespeichert
+const MUTE_KEY = 'voidrunner_muted';
+let muted = false; try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch(e) {}
+let soundLabel = 'click to arm';
+function setSoundLabel(text){ if(text) soundLabel = text; document.getElementById('soundVal').innerText = muted ? 'MUTED (M)' : soundLabel; }
+function toggleMute(){
+    muted = !muted;
+    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch(e) {}
+    Object.values(Music.tracks).forEach(track => { track.muted = muted; });
+    if(Sound.master) Sound.master.gain.value = muted ? 0 : .18;
+    setSoundLabel();
+    showMessage(muted ? 'SOUND OFF' : 'SOUND ON');
+}
 const Music = {
     tracks: {}, current: null, volume: .32, armed: false,
     init(){
         if (this.tracks.main) return;
         this.tracks.main = new Audio('assets/audio/voidrunner-main-theme.mp3');
         this.tracks.boss = new Audio('assets/audio/voidrunner-main-theme-2.mp3');
-        Object.values(this.tracks).forEach(track => { track.loop = true; track.preload = 'auto'; track.volume = this.volume; });
+        Object.values(this.tracks).forEach(track => { track.loop = true; track.preload = 'auto'; track.volume = this.volume; track.muted = muted; });
     },
     arm(){ this.init(); this.armed = true; },
     play(name = 'main'){
@@ -155,12 +168,12 @@ const Music = {
             if (track !== next) { track.pause(); track.currentTime = 0; }
         });
         next.volume = name === 'boss' ? .42 : this.volume;
-        next.play().then(() => { document.getElementById('soundVal').innerText = name === 'boss' ? 'music: boss' : 'music: main'; }).catch(() => { document.getElementById('soundVal').innerText = 'music blocked'; });
+        next.play().then(() => { setSoundLabel(name === 'boss' ? 'music: boss' : 'music: main'); }).catch(() => { setSoundLabel('music blocked'); });
         this.current = next;
     },
     stop(){ Object.values(this.tracks).forEach(track => { track.pause(); track.currentTime = 0; }); this.current = null; }
 };
-const Sound = { ctx:null, master:null, armed:false, arm(){ if(this.armed)return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return; this.ctx=new AC(); this.master=this.ctx.createGain(); this.master.gain.value=.18; this.master.connect(this.ctx.destination); this.armed=true; document.getElementById('soundVal').innerText='sfx armed'; }, beep(freq=440,dur=.08,type='square',gain=.08,slide=0){ if(!this.armed||!this.ctx)return; const t=this.ctx.currentTime, osc=this.ctx.createOscillator(), g=this.ctx.createGain(); osc.type=type; osc.frequency.setValueAtTime(freq,t); if(slide)osc.frequency.exponentialRampToValueAtTime(Math.max(40,freq+slide),t+dur); g.gain.setValueAtTime(gain,t); g.gain.exponentialRampToValueAtTime(.001,t+dur); osc.connect(g); g.connect(this.master); osc.start(t); osc.stop(t+dur); }, noiseCache:{}, noise(dur=.16,gain=.08){ if(!this.armed||!this.ctx)return; let buf=this.noiseCache[dur]; if(!buf){ const len=Math.floor(this.ctx.sampleRate*dur); buf=this.ctx.createBuffer(1,len,this.ctx.sampleRate); const data=buf.getChannelData(0); for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len); this.noiseCache[dur]=buf; } const src=this.ctx.createBufferSource(), g=this.ctx.createGain(); g.gain.value=gain; src.buffer=buf; src.connect(g); g.connect(this.master); src.start(); }, playerShoot(){this.beep(720,.045,'square',.035,-180)}, enemyShoot(){this.beep(180,.07,'sawtooth',.035,-60)}, plasma(){this.beep(260,.16,'sine',.045,520);this.beep(520,.12,'triangle',.025,-120)}, boom(){this.noise(.22,.105);this.beep(90,.18,'sawtooth',.05,-45)}, power(){this.beep(520,.09,'triangle',.05,420)}, level(){this.beep(330,.1,'triangle',.045,330);setTimeout(()=>this.beep(660,.14,'triangle',.045,360),80)}, boss(){this.beep(80,.32,'sawtooth',.075,-25);setTimeout(()=>this.beep(150,.18,'square',.05,-50),120)} };
+const Sound = { ctx:null, master:null, armed:false, arm(){ if(this.armed)return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC)return; this.ctx=new AC(); this.master=this.ctx.createGain(); this.master.gain.value=muted?0:.18; this.master.connect(this.ctx.destination); this.armed=true; setSoundLabel('sfx armed'); }, beep(freq=440,dur=.08,type='square',gain=.08,slide=0){ if(!this.armed||!this.ctx)return; const t=this.ctx.currentTime, osc=this.ctx.createOscillator(), g=this.ctx.createGain(); osc.type=type; osc.frequency.setValueAtTime(freq,t); if(slide)osc.frequency.exponentialRampToValueAtTime(Math.max(40,freq+slide),t+dur); g.gain.setValueAtTime(gain,t); g.gain.exponentialRampToValueAtTime(.001,t+dur); osc.connect(g); g.connect(this.master); osc.start(t); osc.stop(t+dur); }, noiseCache:{}, noise(dur=.16,gain=.08){ if(!this.armed||!this.ctx)return; let buf=this.noiseCache[dur]; if(!buf){ const len=Math.floor(this.ctx.sampleRate*dur); buf=this.ctx.createBuffer(1,len,this.ctx.sampleRate); const data=buf.getChannelData(0); for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len); this.noiseCache[dur]=buf; } const src=this.ctx.createBufferSource(), g=this.ctx.createGain(); g.gain.value=gain; src.buffer=buf; src.connect(g); g.connect(this.master); src.start(); }, playerShoot(){this.beep(720,.045,'square',.035,-180)}, enemyShoot(){this.beep(180,.07,'sawtooth',.035,-60)}, plasma(){this.beep(260,.16,'sine',.045,520);this.beep(520,.12,'triangle',.025,-120)}, boom(){this.noise(.22,.105);this.beep(90,.18,'sawtooth',.05,-45)}, power(){this.beep(520,.09,'triangle',.05,420)}, level(){this.beep(330,.1,'triangle',.045,330);setTimeout(()=>this.beep(660,.14,'triangle',.045,360),80)}, boss(){this.beep(80,.32,'sawtooth',.075,-25);setTimeout(()=>this.beep(150,.18,'square',.05,-50),120)} };
 canvas.addEventListener('mousedown',()=>{ Sound.arm(); if(gameState === 'menu') Music.play('main'); });
 function getScores(){ try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]').slice(0,100)}catch(e){return[]} }
 function saveScores(scores){ localStorage.setItem(STORAGE_KEY, JSON.stringify(scores.sort((a,b)=>b.score-a.score).slice(0,100))); }
@@ -178,6 +191,7 @@ function setPause(on){
     else { if(Music.current && gameState==='playing') Music.current.play().catch(()=>{}); if(Sound.ctx) Sound.ctx.resume(); }
 }
 addEventListener('keydown', e => {
+    if(e.key.toLowerCase()==='m' && e.target!==playerNameInput && !e.repeat){ e.preventDefault(); toggleMute(); return; }
     if(e.key!=='Escape' && e.key.toLowerCase()!=='p') return;
     if(gameState!=='playing' || e.target===playerNameInput || upgradeMenu.style.display==='flex') return;
     e.preventDefault(); setPause(!manualPause);
@@ -192,7 +206,7 @@ function finishGame(){ gameState='gameover'; Music.play('main'); finalScore=scor
 startButton.onclick=startGame; backToMenuButton.onclick=showMenu; saveScoreButton.onclick=()=>{ addHighscore(playerNameInput.value, finalScore, finalLevel); renderScores('gameoverHighscoreList'); showMenu(); }; playerNameInput.addEventListener('keydown',e=>{ if(e.key==='Enter')saveScoreButton.click(); });
 function initStars(){ stars=[]; for(let i=0;i<180;i++)stars.push({x:rand(0,W),y:rand(0,H),size:Math.random()*2,speed:rand(.5,3.5),alpha:rand(.45,1)}); }
 function seedScenery(){ sceneryObjects=[]; for(let i=0;i<16;i++)spawnScenery(true); }
-initStars(); seedScenery(); renderScores('highscoreList');
+initStars(); seedScenery(); renderScores('highscoreList'); setSoundLabel();
 let mouse = { x: W/2, y: H/2 }, mouseDown = false;
 canvas.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY}); canvas.addEventListener('mousedown',()=>mouseDown=true); canvas.addEventListener('mouseup',()=>mouseDown=false);
 const upgradesPool=[{name:'Satellit',desc:'Eine Drohne kreist um dich und schießt. Maximal 3.',current:()=>`${satellites.length}/${LIMITS.satellites}`,available:()=>satellites.length<LIMITS.satellites,action:()=>satellites.push({angle:Math.random()*Math.PI*2,cooldown:0})},{name:'Magnet',desc:'Zieht Powerups aus größerer Entfernung an. Gedeckelt.',current:()=>`${magnetRange}/${LIMITS.magnetRange}`,available:()=>magnetRange<LIMITS.magnetRange,action:()=>magnetRange=Math.min(LIMITS.magnetRange,magnetRange+120)},{name:'Großkaliber',desc:'Schüsse werden stärker, aber nicht endlos riesig.',current:()=>`${weapon.bulletSizeMod.toFixed(1)}x/${LIMITS.bulletSize}x`,available:()=>weapon.bulletSizeMod<LIMITS.bulletSize,action:()=>weapon.bulletSizeMod=Math.min(LIMITS.bulletSize,weapon.bulletSizeMod+.35)},{name:'Turbo',desc:'Bessere Steuerreaktion. Maximalwert verhindert Chaos.',current:()=>`${playerSpeed.toFixed(1)}x/${LIMITS.playerSpeed}x`,available:()=>playerSpeed<LIMITS.playerSpeed,action:()=>playerSpeed=Math.min(LIMITS.playerSpeed,playerSpeed+.25)},{name:'Heilung',desc:'+45 HP. Überschreibt keine Balance.',current:()=>`${health}/100`,available:()=>health<100,action:()=>health=Math.min(health+45,100)},{name:'Mehrschuss',desc:'Ein zusätzlicher permanenter Schuss. Maximal 4.',current:()=>`${weapon.bulletCount}/${LIMITS.bulletCount}`,available:()=>weapon.bulletCount<LIMITS.bulletCount,action:()=>weapon.bulletCount=Math.min(LIMITS.bulletCount,weapon.bulletCount+1)},{name:'Kühlkörper',desc:'Reduziert den Waffen-Cooldown permanent. Minimalwert bleibt aktiv.',current:()=>`${weapon.fireCooldown} Frames`,available:()=>weapon.fireCooldown>5,action:()=>weapon.fireCooldown=Math.max(5,weapon.fireCooldown-1)}];
